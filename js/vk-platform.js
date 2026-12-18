@@ -2,9 +2,10 @@
 const platform=(()=>{
  const bridge=window.vkBridge;
  const params=new URLSearchParams(location.search);
- const vk=params.get('vk_app_id')==='54975984';
+ const app=params.get('vk_app_id');
+ const vk=app==='54976467'||app==='54975984';
  const user=vk&&params.get('vk_user_id');
- const profile=/^[1-9]\d*$/.test(user)?user:'guest';
+ const profile=/^[1-9]\d*$/.test(user)?(app==='54976467'?'54976467_'+user:user):'guest';
  let ready=false,initializing;
  async function timeout(p,ms){
   let timer;
