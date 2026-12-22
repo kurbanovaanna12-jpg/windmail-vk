@@ -47,7 +47,9 @@ function balance(results=records,settings=prefs){
  return 50*(settings.bonuses?.length||0)+earnings(results)+Math.floor(settings.days/7)*cycle+daily.slice(0,settings.days%7).reduce((a,b)=>a+b,0)-settings.owned.reduce((a,b)=>a+prices[b],0);
 }
 function today(){
- const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+ const d=new Date(platform.now());
+ if(platform.ready)return new Date(d.getTime()+10800000).toISOString().slice(0,10);
+ return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 }
 
 function yuki(v){return '<span class="yuki">'+v.toLocaleString('ru-RU')+' Юки</span>'}
@@ -85,7 +87,7 @@ function calendar(message=''){
  const available=today()>prefs.last,slot=prefs.days%7,done=available?slot:slot||7;
  const cards=daily.map((v,i)=>'<div class="'+(i<done?'taken':i===slot&&available?'current':'')+'">День '+(i+1)+'<b>'+(i<done?'✓ ':'')+yuki(v)+'</b></div>').join('');
  const bonus=prefs.owned.includes(10);
- menu('Ежедневный подарок',cash(message)+'<div class="week">'+cards+'</div><div class="special">'+vessel(0,10)+'<span>Северная звезда<br><b>'+(bonus?'Уже на верфи':'Подарок за 7-й день')+'</b></span></div><p class="fine">'+(available?'':'Следующий подарок завтра. ')+'Пропуски не сбрасывают прогресс. После семи наград цикл начинается заново.</p>',[
+ menu('Ежедневный подарок',cash(message)+'<div class="week">'+cards+'</div><div class="special">'+vessel(0,10)+'<span>Северная звезда<br><b>'+(bonus?'Уже на верфи':'Подарок за 7-й день')+'</b></span></div><p class="fine">'+(available?'':'Следующий подарок завтра'+(platform.ready?' по Москве':'')+'. ')+'Пропуски не сбрасывают прогресс. После семи наград цикл начинается заново.</p>',[
  ...(available?[['Забрать '+daily[slot]+' Юки',()=>{
   const day=today();if(day<=prefs.last)return calendar();
   prefs.last=day;prefs.days++;
@@ -200,7 +202,12 @@ function advance(p,d,n,grid,docks){
  }
  return next;
 }
+let restoredIsland=-1;
+function unlocked(id){
+ return Number.isInteger(id)&&id>=0&&id<levels.length&&(id===0||id===restoredIsland||!!records[id]||!!records[id-1]);
+}
 function start(id,moves=[]){
+ if(!unlocked(id))return;
  modal.close();clearTimeout(timer);level=id;historyMoves=moves;
  document.body.classList.remove('home');worldStyle(Math.floor(id/10));
  const [name,rows]=levels[id];n=rows.length;grid=rows.join('');
@@ -288,6 +295,11 @@ function menu(title,info,buttons){
  for(const [label,action,style=''] of buttons){
   const b=document.createElement('button');b.innerHTML=label;b.className=style;b.onclick=action;modal.append(b);
  }
+ if(!document.body.classList.contains('home')&&!buttons.some(([label])=>label.includes('лавное меню'))){
+  const button=document.createElement('button');
+  button.textContent='В главное меню';button.onclick=()=>{demo=null;home()};
+  modal.append(button);
+ }
  modal.showModal();
 }
 function victory(){
@@ -299,7 +311,7 @@ function victory(){
 function map(page=Math.floor(level/10)){
  clearTimeout(timer);
  const count=records.filter(Boolean).length;
- menu(chapters[page],'<div class="preview view"></div><div class="pager"><button aria-label="Назад">‹</button><span>Архипелаг '+(page+1)+' / 10</span><button aria-label="Вперёд">›</button></div><div class="islands"></div><p>Пройдено '+count+' из 100 · ★ идеальный маршрут</p>',[['Карта миров',gallery],['Вернуться',()=>modal.close()]]);
+ menu(chapters[page],'<div class="preview view"></div><div class="pager"><button aria-label="Назад">‹</button><span>Архипелаг '+(page+1)+' / 10</span><button aria-label="Вперёд">›</button></div><div class="islands"></div><p>Пройдено '+count+' из 100 · ★ идеальный маршрут<br>Пройди остров, чтобы открыть следующий.</p>',[['Карта миров',gallery],['Вернуться',()=>modal.close()]]);
  scenery($('.preview'),page);
  const arrows=modal.querySelectorAll('.pager button');
  arrows[0].onclick=()=>map((page+9)%10);arrows[1].onclick=()=>map((page+1)%10);
@@ -308,7 +320,13 @@ function map(page=Math.floor(level/10)){
   b.innerHTML=(i+1)+'<span>'+(records[i]?(records[i]===par[i]?'★':'✓'):'')+'</span>';
   b.title=levels[i][0]+' · минимум ходов '+par[i];
   if(level===i)b.className='current';
+  if(!unlocked(i)){
+   b.disabled=true;b.title='Сначала пройди остров '+i;
+   b.setAttribute('aria-label','Остров '+(i+1)+'. '+b.title);
+   b.lastElementChild.textContent='🔒';
+  }
   b.onclick=()=>{
+   if(!i&&!prefs.trained&&!level&&!historyMoves.length&&!records.some(Boolean))return training(true);
    if(i!==level&&historyMoves.length&&!won){
     menu('Сменить остров?','<p>Текущий маршрут начнётся заново. Рекорды и награды сохранятся.</p>',[
     ['Остаться',()=>map(page),'primary'],['Сменить остров',()=>start(i)]]);
@@ -399,7 +417,7 @@ function training(first=false){
   const fleet=[...'AB'].filter(x=>sea.includes(x)),targets=fleet.map(x=>sea.indexOf(x.toLowerCase()));
   let boats=fleet.map(x=>sea.indexOf(x)),turn=0;
   demo={move};
-  menu(title,'<div class="practice"><div class="bay"></div><div><p role="status" id="coach"></p><div class="arrows"></div></div></div>',[[first?'Пропустить обучение':'Вернуться',exit]]);
+  menu(title,'<div class="practice"><div class="bay"></div><div><p role="status" id="coach"></p><div class="arrows"></div></div></div>',[['Главное меню',()=>{demo=null;home()}],[first?'Пропустить обучение':'Вернуться',exit]]);
   $('dialog small').textContent='Обучение · '+(i+1)+' / 3';
   const bay=$('.bay'),arrows=$('.arrows');
   bay.style.setProperty('--n',size);
@@ -459,6 +477,7 @@ function launchGame(){
 }
 function settings(){
  menu('Настройки',sliders()+'<p class="fine">'+storage.status()+'</p>',[
+ ['Помощь и данные',about],
  ['Звук · '+(sound?'включён':'выключен'),()=>{$('#sound').click();settings()}],
  ['Анимация · '+(document.body.classList.contains('still')?'выключена':'включена'),()=>{
  prefs.still=document.body.classList.toggle('still');save();settings();
@@ -473,10 +492,10 @@ function leave(){
 }
 $('.brand').onclick=leave;
 async function boot(){
- await platform.init();
+ await platform.init();launchUI.step();
  const data=await storage.load();
  if(data){
-  ({level,records,sound,prefs,moves:historyMoves}=data);
+  ({level,records,sound,prefs,moves:historyMoves}=data);restoredIsland=level;
   document.body.classList.toggle('still',!!prefs.still);
   volume();
  }
@@ -489,7 +508,19 @@ if(historyMoves.length){
 }
 home();
 
- $('#loading').remove();
+ launchUI.done();
  syncPause();
 }
-boot();
+function about(){
+ menu('Помощь и данные','<p>WindMail 0.7.0 · YUKI Technologies</p><p>При запуске через VK сервер проверяет подписанные параметры запуска. ID игрока разделяет сохранения на устройстве. Рекорды, покупки, настройки, подарки и маршрут сохраняются на устройстве и синхронизируются через VK Storage. В гостевом режиме используется только это устройство.</p><p><a href="https://vk.ru/id369691311" target="_blank" rel="noopener noreferrer">Связаться с разработчиком в VK</a></p>',[
+ ['Удалить прогресс',confirmErase],['Назад',settings,'primary']]);
+}
+function confirmErase(){
+ menu('Удалить прогресс?','<p>Исчезнут все рекорды, кораблики, Юки и награды '+(platform.ready?'в VK и на этом устройстве':'в этом браузере')+'. Закрой игру на других устройствах, чтобы старые данные не вернулись. Отменить удаление нельзя.</p>',[
+ ['Оставить всё',about,'primary'],['Удалить безвозвратно',async()=>{
+  modal.inert=true;
+  try{await storage.erase();location.reload()}
+  catch{modal.inert=false;menu('Не удалось завершить удаление','<p>Проверь соединение и доступ браузера к хранилищу.</p>',[['Повторить',confirmErase],['Назад',settings]])}
+ }]]);
+}
+

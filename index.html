@@ -1,11 +1,57 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WindMail · Сложный режим · Почта попутного ветра — YUKI Technologies</title>
-<link rel="stylesheet" href="css/style.css">
-</head>
-<body class="home" inert><div id="loading" role="status">Загружаем почту…</div>
+<meta name="referrer" content="no-referrer">
+<style>
+#loading{position:fixed;inset:0;display:grid;place-items:center;z-index:100;background:radial-gradient(ellipse at 50% 70%,#106682,#05254b 60%,#041836);color:#fff7db;text-align:center;font:17px "Segoe UI",sans-serif}
+#loading>div{max-width:min(360px,90vw);padding:10px}
+#loading svg{width:110px;animation:sail 2.8s ease-in-out infinite alternate}
+@keyframes sail{from{transform:rotate(-6deg)}to{transform:translateY(-7px) rotate(5deg)}}
+#loading strong{display:block;font:italic bold 40px Georgia;color:#ffdd91}
+#loading progress{width:220px;max-width:90%;accent-color:#ffc957}
+#loading button{display:inline-block;width:auto;border-radius:20px;padding:0 20px;height:44px;background:#ffdd91;color:#092243;border:0;font-weight:bold}
+#loading [hidden]{display:none!important}
+</style></head>
+<body class="home">
+<div id="loading" role="status"><div>
+<svg viewBox="0 0 100 96" aria-hidden="true"><path fill="#fff5ce" d="M45 15L12 54 45 49ZM51 18Q77 32 86 55L51 48Z"/><path fill="#ffbe58" d="M48 4v13l24-7Z"/><path fill="#fff" d="M4 55H96L74 79H25Z"/><path fill="#91d3f0" d="M4 55H96L54 66 74 79 48 65Z"/><path stroke="#79eee0" fill="none" stroke-width="3" d="M4 85q12-6 23 0t23 0t23 0t23 0"/></svg>
+<strong>WindMail</strong><p id="loadText">Готовим почту…</p>
+<progress id="progress" value="0" max="9" aria-label="Загрузка"></progress>
+<button hidden id="retry">Попробовать снова</button></div></div>
+<script>
+const launchUI=(()=>{
+ const text=document.getElementById('loadText'),retry=document.getElementById('retry'),bar=document.getElementById('progress');
+ let failed=false;
+ const deadline=setTimeout(()=>fail(Error('timeout')),25000);
+ retry.onclick=()=>location.reload();
+ function fail(e){
+  if(failed||!document.getElementById('loading'))return;
+  failed=true;clearTimeout(deadline);
+  text.textContent=e.message==='signature'?'Не удалось подтвердить запуск. Открой WindMail заново из VK.':e.message==='service'?'Сервис проверки VK недоступен. Попробуй позже.':'Кажется, ветер стих… Проверь подключение к интернету и попробуй снова.';
+  bar.hidden=true;retry.hidden=false;retry.focus();
+ }
+ function step(){if(failed)throw Error('timeout');bar.value++}
+ function done(){step();clearTimeout(deadline);document.getElementById('loading').remove();document.getElementById('app').inert=false}
+ async function load(){
+  const css=document.createElement('link');css.rel='stylesheet';css.href='css/style.css?v=070yc1';
+  const style=new Promise((ok,bad)=>{css.onload=ok;css.onerror=bad;document.head.append(css)}).then(step);
+  const pictures=[0].map(i=>{const img=new Image();img.src='assets/sea'+i+'.png';return img.decode().then(step)});
+  const scripts=async()=>{
+   for(const name of ['vk-bridge','vk-platform','storage','ads','game']){
+    await new Promise((ok,bad)=>{const el=document.createElement('script');el.src='js/'+name+'.js?v=070yc1';el.onload=ok;el.onerror=bad;document.body.append(el)});
+    step();
+   }
+  };
+  await Promise.all([style,...pictures,scripts()]);
+  text.textContent='Восстанавливаем маршрут…';
+  await boot();
+ }
+ return {step,done,fail,load};
+})();
+</script>
+<div id="app" inert>
 <div id="landing"><div>
 <svg class="plane" viewBox="0 0 220 94" aria-hidden="true">
 <path d="M7 64C55 95 94 48 65 44S42 92 112 56" fill="none" stroke="#ffe0a2" stroke-width="2" stroke-dasharray="4 6" stroke-linecap="round"/>
@@ -23,10 +69,4 @@
 <div id="board" aria-label="Игровое поле"></div></section>
 <div id="hint" role="status"></div><div id="keys"></div></main>
 <footer>YUKI TECHNOLOGIES</footer><dialog aria-labelledby="heading"></dialog>
-<script src="js/vk-bridge.js"></script>
-<script src="js/vk-platform.js?v=54976467"></script>
-<script src="js/storage.js"></script>
-<script src="js/ads.js"></script>
-<script src="js/game.js"></script>
-</body>
-</html>
+</div><script>launchUI.load().catch(launchUI.fail)</script></body></html>

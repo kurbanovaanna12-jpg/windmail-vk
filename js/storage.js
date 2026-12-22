@@ -1,7 +1,7 @@
 'use strict';
 const storage=(()=>{
- const key='windmail_v1',localKey=key+'_'+platform.profile;
- const cloud=platform.profile!=='guest';
+ const key='windmail_v1';
+ let localKey,cloud,erasing=false;
  let problem="",current,dirty=false,writing=false,clock,localOK=true,synced=false;
  const integer=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
  function pack(s){
@@ -18,6 +18,7 @@ const storage=(()=>{
      !integer(p.music,100)||!integer(p.fx,100)||!Array.isArray(p.owned)||!p.owned.includes(0)||
      !p.owned.includes(p.skin)||!p.owned.every(x=>integer(x,10)&&(x!==10||p.days>=7))||
      !Array.isArray(p.bonuses??[])||!(p.bonuses??[]).every(x=>integer(x,99)&&records[x]))throw Error('save');
+  if(p.days&&new Date(p.last).toISOString().slice(0,10)!==p.last)throw Error('save');
   const prefs={owned:[...new Set(p.owned)],bonuses:[...new Set(p.bonuses)],skin:p.skin,days:p.days,
    last:p.last,music:p.music,fx:p.fx,trained:!!p.trained,still:!!p.still};
   const data={level,records,sound,prefs,moves:Array.from(moves,d=>directions[d]),time:integer(time,Number.MAX_SAFE_INTEGER)?time:0};
@@ -57,6 +58,7 @@ const storage=(()=>{
   return unpack(item.value);
  }
  async function load(){
+  localKey=key+'_'+platform.profile;cloud=platform.ready;
   try{current=unpack(localStorage.getItem(localKey))}catch{localOK=false}
   if(cloud){
    try{
@@ -71,7 +73,8 @@ const storage=(()=>{
   return current;
  }
  function save(data,urgent){
-  current={...data,time:Math.max(Date.now(),(current?.time||0)+1)};
+  if(erasing)return;
+  current={...data,time:Math.max(Math.floor(platform.now()),(current?.time||0)+1)};
   cache();
   if(!cloud)return;
   dirty=true;
@@ -79,7 +82,7 @@ const storage=(()=>{
   else if(!clock)clock=setTimeout(flush,3000);
  }
  async function flush(){
-  if(!cloud||!dirty||writing)return;
+  if(erasing||!cloud||!dirty||writing)return;
   clearTimeout(clock);clock=null;writing=true;
   let delay=500;
   try{
@@ -111,7 +114,7 @@ const storage=(()=>{
     save:'Сохранение VK повреждено. Прогресс хранится на устройстве.'
    })[error.message]||'';
   }
-  finally{writing=false;if(dirty&&!clock)clock=setTimeout(flush,delay)}
+  finally{writing=false;if(!erasing&&dirty&&!clock)clock=setTimeout(flush,delay)}
  }
  function status(){
   if(problem)return problem;
@@ -121,5 +124,23 @@ const storage=(()=>{
  }
  window.addEventListener('online',flush);
  window.addEventListener('pagehide',flush);
- return {load,save,flush,status};
+ async function erase(){
+  if(erasing)throw Error('busy');
+  erasing=true;clearTimeout(clock);clock=null;
+  try{
+   while(writing)await new Promise(resolve=>setTimeout(resolve,50));
+   localStorage.removeItem(localKey);
+   if(cloud){
+    const reply=await platform.send('VKWebAppStorageSet',{key,value:''});
+    if(reply.result!==true)throw Error('erase');
+   }
+   dirty=false;current=null;
+  }catch(e){
+   erasing=false;
+   if(current)cache();
+   if(dirty)clock=setTimeout(flush,15000);
+   throw e;
+  }
+ }
+ return {load,save,flush,status,erase};
 })();
